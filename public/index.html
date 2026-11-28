@@ -701,11 +701,14 @@
     }).catch(function(){});
   }
   function pushReportEmail(email){
-    fetch(SETTINGS_API, {
+    return fetch(SETTINGS_API, {
       method: 'POST',
       headers: {'Content-Type':'application/json', 'X-Tappy-Uid': DEVICE_UID},
       body: JSON.stringify({ reportEmail: email })
-    }).catch(function(){});
+    }).then(function(r){
+      if (!r.ok) throw new Error('save failed');
+      return r.json();
+    });
   }
 
   function fmt(n){
@@ -1088,10 +1091,17 @@
   });
 
   document.getElementById('reportEmailInput').addEventListener('change', function(){
-    settings.reportEmail = this.value.trim();
+    var input = this;
+    var email = this.value.trim();
+    settings.reportEmail = email;
     persistSettings();
-    pushReportEmail(settings.reportEmail);
-    showToast('Report email saved');
+    pushReportEmail(email).then(function(){
+      showToast('Report email saved');
+    }).catch(function(){
+      showToast('Could not save – check connection and retry');
+      input.style.borderBottom = '2px solid var(--food)';
+      setTimeout(function(){ input.style.borderBottom = ''; }, 2000);
+    });
   });
 
   function buildCatManageList(){
