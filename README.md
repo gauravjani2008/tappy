@@ -5,7 +5,12 @@
 - `api/expenses.js` — saves/reads/deletes expenses in Upstash Redis
 - `api/settings.js` — saves/reads app settings (currently just the report email) in Upstash Redis
 - `api/cron-report.js` — runs daily, and on the last day of the month (IST) emails you a report
+- `api/export-report.js` — generates a real `.xlsx` (Excel) file on demand for Weekly / Monthly / Yearly / All time, and emails it as an attachment
 - `vercel.json` — schedules the cron job
+
+## On-demand Excel report
+
+In Settings → **"Email me an Excel report"** → pick Weekly, Monthly, Yearly, or All time. The server builds an actual Excel workbook (a Summary sheet with category totals, a Transactions sheet with every row) and emails it as an `.xlsx` attachment to whatever address is set in "Monthly email report sent to" above it — so that field doubles as both the on-demand destination and the monthly automatic one. If no email is set yet, the button will tell you to add one first instead of silently failing.
 
 ## Multiple people using the same deployed app
 
@@ -31,7 +36,7 @@ The `REPORT_EMAIL` environment variable is no longer used at all now that each d
 2. Vercel will auto-add two environment variables to your project: `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` (or `KV_REST_API_URL` / `KV_REST_API_TOKEN` — if you see those names instead, just rename them to match, or edit `api/*.js` to use those names).
 
 ### 2. Create a Resend account (free, for sending the email)
-1. Sign up at https://resend.com (free tier: 3,000 emails/month) — use `[Your Email]` to sign up, see note below
+1. Sign up at https://resend.com (free tier: 3,000 emails/month) — use `gauravjani2008@gmail.com` to sign up, see note below
 2. Go to **API Keys** → create one → copy it
 3. In Vercel → your project → **Settings → Environment Variables**, add:
    - `RESEND_API_KEY` = the key you copied

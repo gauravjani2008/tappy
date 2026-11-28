@@ -584,7 +584,13 @@
 
     <div class="set-block">
       <div class="set-label">Export</div>
-      <button class="export-btn" id="exportBtn">Copy all expenses as CSV</button>
+      <button class="export-btn" id="exportBtn">Email me an Excel report</button>
+      <div class="currency-row" id="exportRangeRow" style="display:none; margin-top:10px;">
+        <div class="currency-opt" data-range="week">Weekly</div>
+        <div class="currency-opt" data-range="month">Monthly</div>
+        <div class="currency-opt" data-range="year">Yearly</div>
+        <div class="currency-opt" data-range="all">All time</div>
+      </div>
     </div>
 
     <button class="close-settings" id="closeSettings">Done</button>
@@ -1118,19 +1124,39 @@
   });
 
   document.getElementById('exportBtn').addEventListener('click', function(){
-    var rows = ['Date,Category,Amount,Type,Note'];
-    expenses.slice().sort(function(a,b){return a.ts-b.ts;}).forEach(function(e){
-      var c = catById(e.category);
-      rows.push([e.dateLabel, c.label, e.amount, e.credit?'Credit':'Expense', '"'+(e.note||'').replace(/"/g,'""')+'"'].join(','));
-    });
-    var csv = rows.join('\n');
-    var btn = this;
-    var done = function(){ var old = btn.textContent; btn.textContent = 'Copied!'; setTimeout(function(){ btn.textContent = old; }, 1400); };
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(csv).then(done).catch(function(){ btn.textContent = 'Copy failed'; });
-    } else {
-      btn.textContent = 'Not supported';
+    var row = document.getElementById('exportRangeRow');
+    row.style.display = (row.style.display === 'none') ? 'flex' : 'none';
+  });
+
+  document.getElementById('exportRangeRow').addEventListener('click', function(e){
+    var opt = e.target.closest('.currency-opt');
+    if (!opt) return;
+    var range = opt.dataset.range;
+    var btn = document.getElementById('exportBtn');
+    var old = btn.textContent;
+    var reset = function(){ setTimeout(function(){ btn.textContent = old; document.getElementById('exportRangeRow').style.display = 'none'; }, 1800); };
+
+    if (!settings.reportEmail) {
+      btn.textContent = 'Add an email above first';
+      reset();
+      return;
     }
+
+    btn.textContent = 'Sending…';
+    fetch('/api/export-report', {
+      method: 'POST',
+      headers: {'Content-Type':'application/json', 'X-Tappy-Uid': DEVICE_UID},
+      body: JSON.stringify({ range: range })
+    }).then(function(r){ return r.json().then(function(data){ return { ok: r.ok, data: data }; }); })
+      .then(function(res){
+        if (res.ok && res.data.sent) {
+          btn.textContent = 'Sent ' + res.data.count + ' rows to ' + res.data.recipients.join(', ');
+        } else {
+          btn.textContent = (res.data && res.data.error) ? res.data.error : 'Failed to send';
+        }
+        reset();
+      })
+      .catch(function(){ btn.textContent = 'Network error – try again'; reset(); });
   });
 
   function updateBudgetLine(){
