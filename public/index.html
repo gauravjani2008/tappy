@@ -486,7 +486,11 @@
 
     <div class="note-field">
       <input type="text" id="noteInput" placeholder="+ add note" maxlength="40">
+      <div id="creditLabelHint" style="display:none; font-size:12px; color:var(--health); margin-top:2px;">This note is used as the credit's label — required.</div>
     </div>
+
+    <div class="cat-scroll" id="creditSourceScroll" style="display:none; padding-top:0; padding-bottom:8px;"></div>
+    <div class="date-pill" id="creditSourceLine" style="display:none; text-align:left; border-bottom:none; color:var(--muted); font-size:13px; padding:0 4px 8px;"></div>
 
     <div class="credit-row">
       <div class="date-pill" id="budgetLeftLine" style="display:none; flex:1; text-align:left; border-bottom:none; color:var(--muted);"></div>
@@ -532,6 +536,10 @@
     <div class="cat-card">
       <div class="cap" id="catCap">By category · This Year</div>
       <div id="catBreakdown"></div>
+    </div>
+    <div class="cat-card" id="creditTrackerCard" style="display:none; margin-top:16px;">
+      <div class="cap">Credit tracker</div>
+      <div id="creditTrackerList"></div>
     </div>
   </div>
 
@@ -681,6 +689,7 @@
       serverList.forEach(function(e){ byId[e.id] = e; });
       expenses = Object.values(byId);
       persist();
+      refreshCreditUI();
       if (document.getElementById('screen-history').classList.contains('active')) renderHistory();
       if (document.getElementById('screen-analytics').classList.contains('active')) renderAnalytics();
       // push any local-only entries the server doesn't have yet (e.g. saved while offline)
@@ -739,6 +748,72 @@
   var selectedDateMode = 'today';
   var pickedDate = null;
   var isCredit = false;
+  var selectedCreditSource = null;
+
+  // ---- credit pools: every "Credit" entry is a pool, drawn down by expenses tagged to it ----
+  function getCreditPools(){
+    var pools = expenses.filter(function(e){ return e.credit && e.note; }).map(function(e){
+      var used = expenses.reduce(function(s, x){
+        return s + (!x.credit && x.creditSource === e.id ? x.amount : 0);
+      }, 0);
+      return { id: e.id, label: e.note, amount: e.amount, remaining: e.amount - used };
+    });
+    return pools;
+  }
+
+  function refreshCreditUI(){
+    var hint = document.getElementById('creditLabelHint');
+    var scroll = document.getElementById('creditSourceScroll');
+    var line = document.getElementById('creditSourceLine');
+
+    if (isCredit) {
+      hint.style.display = 'block';
+      scroll.style.display = 'none';
+      line.style.display = 'none';
+      return;
+    }
+    hint.style.display = 'none';
+
+    var pools = getCreditPools().filter(function(p){ return p.remaining > 0.004; });
+    if (!pools.length) {
+      scroll.style.display = 'none';
+      line.style.display = 'none';
+      selectedCreditSource = null;
+      return;
+    }
+
+    if (selectedCreditSource && !pools.some(function(p){ return p.id === selectedCreditSource; })) {
+      selectedCreditSource = null;
+    }
+
+    scroll.style.display = 'flex';
+    scroll.innerHTML = '';
+    var noneEl = document.createElement('div');
+    noneEl.className = 'cat-pill' + (!selectedCreditSource ? ' active' : '');
+    noneEl.style.setProperty('--active-color', '#fff');
+    noneEl.innerHTML = '<span class="em">—</span>No credit';
+    noneEl.addEventListener('click', function(){ selectedCreditSource = null; refreshCreditUI(); });
+    scroll.appendChild(noneEl);
+
+    pools.forEach(function(p){
+      var el = document.createElement('div');
+      el.className = 'cat-pill' + (selectedCreditSource === p.id ? ' active' : '');
+      el.style.setProperty('--active-color', 'var(--health)');
+      el.innerHTML = '<span class="em">💳</span>' + p.label + ' · ' + fmt(p.remaining);
+      el.addEventListener('click', function(){ selectedCreditSource = p.id; refreshCreditUI(); });
+      scroll.appendChild(el);
+    });
+
+    if (selectedCreditSource) {
+      var sel = pools.find(function(p){ return p.id === selectedCreditSource; });
+      if (sel) {
+        line.style.display = 'block';
+        line.textContent = fmt(sel.remaining) + ' available from "' + sel.label + '"';
+      }
+    } else {
+      line.style.display = 'none';
+    }
+  }
 
   var catScroll = document.getElementById('catScroll');
   function buildCatScroll(){
@@ -789,6 +864,7 @@
   document.getElementById('creditToggle').addEventListener('click', function(){
     isCredit = !isCredit;
     this.classList.toggle('active', isCredit);
+    refreshCreditUI();
   });
 
   function updateAmtDisplay(){
@@ -821,24 +897,34 @@
   document.getElementById('saveBtn').addEventListener('click', function(){
     var amt = parseFloat(amount);
     if (!amt || amt <= 0) return;
+    var noteVal = document.getElementById('noteInput').value.trim();
+    if (isCredit && !noteVal) {
+      showToast('Add a label for this credit (e.g. "Dad")');
+      document.getElementById('noteInput').focus();
+      return;
+    }
     var d = resolveDate();
-    expenses.push({
+    var entry = {
       id: Date.now() + Math.random(),
       amount: amt,
       category: selectedCat,
-      note: document.getElementById('noteInput').value.trim(),
+      note: noteVal,
       credit: isCredit,
       ts: d.getTime(),
       dateLabel: d.toLocaleDateString('en-IN', {day:'2-digit', month:'short', year:'numeric'})
-    });
+    };
+    if (!isCredit && selectedCreditSource) entry.creditSource = selectedCreditSource;
+    expenses.push(entry);
     persist();
-    syncPush(expenses[expenses.length-1]);
+    syncPush(entry);
     showToast('Saved ' + fmt(amt));
     updateBudgetLine();
     amount = '0';
     document.getElementById('noteInput').value = '';
     isCredit = false;
+    selectedCreditSource = null;
     document.getElementById('creditToggle').classList.remove('active');
+    refreshCreditUI();
     updateAmtDisplay();
   });
 
@@ -920,6 +1006,7 @@
         expenses = expenses.filter(function(x){ return x.id !== id; });
         persist();
         syncDelete(id);
+        refreshCreditUI();
         renderHistory();
       });
     });
@@ -1051,6 +1138,29 @@
         '</div>';
       }).join('');
     }
+
+    renderCreditTracker();
+  }
+
+  function renderCreditTracker(){
+    var card = document.getElementById('creditTrackerCard');
+    var pools = getCreditPools();
+    if (!pools.length) { card.style.display = 'none'; return; }
+    card.style.display = 'block';
+    var list = document.getElementById('creditTrackerList');
+    list.innerHTML = pools.map(function(p){
+      var used = p.amount - p.remaining;
+      var pct = p.amount > 0 ? Math.max(0, Math.min(100, Math.round((used/p.amount)*100))) : 0;
+      var settled = p.remaining <= 0.004;
+      return '<div class="cat-row">' +
+        '<div class="bar-stub" style="background:' + (settled ? 'var(--muted)' : 'var(--health)') + '"></div>' +
+        '<div class="mid">' +
+          '<div class="top-line"><span>💳 ' + p.label + '</span><span class="amt">' + (settled ? 'Settled' : fmt(p.remaining) + ' left') + '</span></div>' +
+          '<div class="prog-track"><div class="prog-fill" style="width:' + pct + '%; background:' + (settled ? 'var(--muted)' : 'var(--health)') + '"></div></div>' +
+          '<div class="pct">' + fmt(used) + ' used of ' + fmt(p.amount) + '</div>' +
+        '</div>' +
+      '</div>';
+    }).join('');
   }
 
   // ================= SETTINGS SCREEN =================
@@ -1188,6 +1298,7 @@
   loadSettings();
   buildCatScroll();
   updateBudgetLine();
+  refreshCreditUI();
   updateAmtDisplay();
   showTab('tap');
   syncPullAll();

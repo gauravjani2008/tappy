@@ -149,7 +149,7 @@ module.exports = async (req, res) => {
     var base64 = Buffer.from(buffer).toString('base64');
     var filename = 'Tappy-' + range + '-report-' + now.toISOString().slice(0, 10) + '.xlsx';
 
-    await resend.emails.send({
+    var sendResult = await resend.emails.send({
       from: 'Tappy <onboarding@resend.dev>',
       to: recipients,
       subject: 'Tappy: ' + label + ' expense report (Excel)',
@@ -160,7 +160,14 @@ module.exports = async (req, res) => {
       ],
     });
 
-    return res.status(200).json({ sent: true, recipients: recipients, count: filtered.length, total: total });
+    if (sendResult && sendResult.error) {
+      return res.status(502).json({
+        error: 'Resend rejected the email: ' + sendResult.error.message +
+          '. With the free onboarding@resend.dev sender, recipients must exactly match the email you signed up to Resend with, unless you verify your own domain there.',
+      });
+    }
+
+    return res.status(200).json({ sent: true, recipients: recipients, count: filtered.length, total: total, resendId: sendResult && sendResult.data && sendResult.data.id });
   } catch (err) {
     return res.status(500).json({ error: String(err && err.message || err) });
   }

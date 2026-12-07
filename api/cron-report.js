@@ -92,12 +92,16 @@ async function buildAndSendReportFor(uid, now) {
     '<p style="color:#999;font-size:12px;margin-top:24px;">Sent automatically by your Tappy expense tracker.</p>' +
     '</div>';
 
-  await resend.emails.send({
+  var sendResult = await resend.emails.send({
     from: 'Tappy <onboarding@resend.dev>',
     to: recipients,
     subject: 'Tappy: ' + monthName + ' expense report – ' + fmtMoney(total),
     html: html,
   });
+
+  if (sendResult && sendResult.error) {
+    return { uid: uid, sent: false, error: sendResult.error.message, recipients: recipients };
+  }
 
   return { uid: uid, sent: true, total: total, count: monthExpenses.length, recipients: recipients };
 }
